@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""cypher-vision start|stop|status [--port N] [--studio URL]
+"""cypher-vision start|stop|status|show [--port N] [--studio URL]
 
 Runs the stage server of this folder on 127.0.0.1 and nothing else: nothing is sent anywhere, nothing is set up.
-status prints one JSON line {version, port, running, studio_connected}. Interface: docs/STUDIO.md.
+status prints one JSON line {version, port, running, studio_connected, ...}. Interface: docs/STUDIO.md.
+show tells the running stage what to play: --world, --set, --title, --break BAR, --drop BAR.
 One stage per user. The server runs in the systemd user unit cypher-vision, where there is a user manager.
 """
 import argparse
@@ -15,13 +16,15 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 sys.dont_write_bytecode = True   # leave nothing behind in the installed folder
-VERSION = '0.1.0'
+VERSION = '0.2.0'
 ROOT = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import config  # noqa: E402
@@ -32,6 +35,9 @@ UNIT = (os.environ.get('CYPHER_VISION_UNIT') or 'cypher-vision') + '.service'
 MEDIA_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm', '.mov')
 TEXTURES = ('tx_', 'pano_')   # surfaces the parts load by name: not pictures for the wall
 TRACK_EXT = ('.mp3', '.wav', '.ogg', '.flac', '.m4a')
+WORLDS = ('insel', 'hoehle', 'unterwasser', 'halle', 'dach')
+SETS = ('club', 'dachgarten', 'flut', 'maschinen', 'orbit', 'trommeln')   # what is built on the island (UMBAU.reg in src)
+BREAK_BARS, AHEAD = 32, 512   # a drop without a break of its own gets this many bars before it; no cue lies further ahead
 # what the page asks for and an install without media does not have
 EMPTY = {'media/freigabe.json': [], 'media/tanz.json': [], 'media/texturen.json': {}, 'media/beats.json': {},
          'media/tanz_skelett.json': {'knochen': 17, 'loops': []}, 'media/tanz_schritte.json': {'knochen': 17, 'loops': []}, 'media/figures.json': {}}
@@ -74,16 +80,105 @@ def find_studio(asked, timeout=1):
     """(address, clock) of the first studio that answers, else (None, None)"""
     for url in studios(asked):
         try:
-            clock = read(url + '/lage', timeout=timeout)['uhr']
-            return url, {'beat': clock['beat'], 'bpm': clock['bpm']}
+            state = read(url + '/lage', timeout=timeout)
+            clock, metre = state['uhr'], state.get('taktart')   # the metre is only there when it is not 4/4
+            per = metre[0] if isinstance(metre, list) and metre and metre[0] in range(1, 33) else 4
+            return url, {'beat': clock['beat'], 'bpm': clock['bpm'], 'per': per}
         except Exception:
             pass
     return None, None
 
 
+class BadShow(ValueError):
+    """a direction the stage cannot follow; the text says why"""
+
+
+def bar_of(clock):
+    """the bar of the studio, with its fraction; None without a studio or while its clock says nothing"""
+    beat = clock and clock['beat']
+    return beat / clock['per'] + 1 if isinstance(beat, (int, float)) else None
+
+
+def on_time(show, last, bar):
+    """the show when the clock went back (the studio was restarted): what was announced for the old count is void, the chapter begins now"""
+    if bar is None or last is None or bar > last - 2:
+        return show
+    return {**show, 'break': 0, 'drop': 0, 'start': max(1, int(bar))}
+
+
+def directed(show, order, bar):
+    """the show after an order {world, set, title, break, drop}; bar is the studio's bar now, None without a studio"""
+    new = dict(show)
+    unknown = set(order) - {'world', 'set', 'title', 'break', 'drop'}
+    if unknown or not order:
+        raise BadShow('an order has one or more of world, set, title, break, drop')
+    if 'world' in order:
+        if order['world'] not in WORLDS:
+            raise BadShow('world is one of ' + ', '.join(WORLDS))
+        new['world'], new['follow'] = order['world'], True
+    if 'set' in order:
+        if order['set'] not in SETS + ('none',):
+            raise BadShow('set is one of ' + ', '.join(SETS + ('none',)))
+        if new['world'] != 'insel' and order['set'] != 'none':
+            raise BadShow(f"the sets stand on the island: world insel, not {new['world']}")
+        new['set'] = '' if order['set'] == 'none' else order['set']
+    if new['world'] != 'insel':
+        new['set'] = ''
+    if 'title' in order:
+        title = order['title']
+        if not isinstance(title, str) or len(title) > 60 or not (title == '' or title.isprintable()):
+            raise BadShow('title is one line of at most 60 characters')
+        new['title'] = title.strip()
+    if order.get('drop') == 0 and 'break' not in order and type(order['drop']) is int:
+        new['break'] = new['drop'] = 0   # taken back; in the break that means the kick is here again
+    elif 'break' in order or 'drop' in order:
+        if bar is None:
+            raise BadShow('no studio answers, so there is no bar to count')
+        for name in ('break', 'drop'):
+            value = order.get(name)
+            if name in order and (type(value) is not int or not bar < value <= bar + AHEAD):
+                raise BadShow(f'{name} is a bar of the studio after the current one ({int(bar)}), at most {AHEAD} ahead')
+        drop = order.get('drop', order.get('break', 0) + BREAK_BARS)
+        start = order.get('break', max(int(bar) + 1, drop - BREAK_BARS))
+        if 'break' not in order and show['drop'] > bar and show['break'] < drop:
+            start = show['break']   # an announced drop is moved: its break stays, also when it has begun
+        if 'break' not in order and start >= drop:
+            raise BadShow('a drop needs at least one bar of break before it: two bars ahead or more')
+        if start >= drop:
+            raise BadShow('the break comes before the drop')
+        new['break'], new['drop'] = start, drop
+    if any(new[k] != show[k] for k in ('world', 'set', 'title')):
+        new['start'], new['number'] = max(1, int(bar or 1)), show['number'] + 1
+    return new
+
+
+def programme(show, bar, bpm, per=4):
+    """what the page gets as the programme: an endless chapter, and the break and drop that were announced.
+    The show counts the bars of the studio, the page counts four beats to the bar."""
+    def page(n):
+        return (n - 1) * per / 4 + 1
+    bar, show = page(bar), {**show, **{k: page(show[k]) if show[k] else 0 for k in ('start', 'break', 'drop')}}
+    welt = show['world'] + (':' + show['set'] if show['set'] else '')
+    state = {'kapitel': {'id': f"live{show['number'] or ''}", 'name': show['title'], 'stil': '', 'tonart': '', 'bpm': bpm, 'welt': welt,
+                         'start': show['start'], 'takte': 1000000},
+             'kapitel_takt': bar - show['start'], 'art': 'lauf', 'kick': True, 'an': [], 'label': '',
+             'follow': show['follow']}   # a world was asked for: pages of another world load it
+    if show['drop'] > bar:
+        state['drop'] = show['drop']
+        if show['break'] > bar:
+            state['break'] = show['break']
+        else:
+            state['kick'], state['art'] = False, 'aufbau' if show['drop'] - bar <= 8 else 'break'
+    return state
+
+
 class Handler(SimpleHTTPRequestHandler):
     studio_asked = None
     cache = {}
+    show = {'world': 'insel', 'set': '', 'title': '', 'break': 0, 'drop': 0, 'start': 1, 'number': 0, 'follow': False}
+    bar = None      # the last bar the studio was seen at
+    views = {}      # page -> (when, what it says it shows)
+    lock = threading.Lock()
 
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(ROOT), **k)
@@ -144,12 +239,52 @@ class Handler(SimpleHTTPRequestHandler):
             self.cache[''] = (time.monotonic(), url)
         return url
 
+    def current(self, bar):
+        """the show at this bar; hold the lock"""
+        Handler.show = on_time(Handler.show, Handler.bar, bar)
+        Handler.bar = Handler.bar if bar is None else bar
+        return Handler.show
+
+    def showing(self, clock):
+        """what was asked for, and what the open pages say they show"""
+        now, bar = time.monotonic(), bar_of(clock)
+        with self.lock:
+            show = self.current(bar)
+            views = [v for when, v in Handler.views.values() if now - when < 5]
+        return {'worlds': WORLDS, 'sets': SETS, 'show': {'world': show['world'], 'set': show['set'] or None, 'title': show['title'],
+                                                         **{k: show[k] if bar is not None and show[k] > bar else None for k in ('break', 'drop')}},
+                'views': views}
+
+    def seen(self, query):
+        """a page that follows the studio says with every read what it shows"""
+        def text(name):
+            value = query.get(name, [''])[0]
+            return value if re.fullmatch(r'[a-z0-9]{1,24}', value) else ''
+
+        def number(name, top):
+            try:
+                value = float(query[name][0])
+                return round(value, 2) if 0 <= value <= top else None
+            except (KeyError, ValueError):
+                return None
+        page = text('view')
+        if not page or self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':   # a page of another address says nothing about ours
+            return
+        now = time.monotonic()
+        with self.lock:
+            views = {k: v for k, v in Handler.views.items() if now - v[0] < 5}
+            if page in views or len(views) < 8:
+                views[page] = (now, {'world': text('world') or None, 'set': text('set') or None, 'built': number('built', 1),
+                                     'fps': number('fps', 1000), 'visible': query.get('hidden') != ['1']})
+            Handler.views = views
+
     def route(self, path, query):
         """the reads the page makes next to its files"""
         media = ROOT / 'media'
         if path == '_cypher-vision':
+            studio, clock = find_studio(self.studio_asked, .5)
             return {'app': 'cypher-vision', 'version': VERSION, 'port': self.server.server_address[1], 'pid': os.getpid(),
-                    'studio_connected': find_studio(self.studio_asked, .5)[0] is not None}
+                    'studio_connected': studio is not None, **self.showing(clock)}
         if path == 'media.json':
             world = query.get('welt', [''])[0]
             folder = media / world if world.isalnum() and (media / world).is_dir() else media
@@ -210,11 +345,14 @@ class Handler(SimpleHTTPRequestHandler):
             if not studio:
                 return self.answer({}, 503)
             if path == 'takt':
-                return self.answer(clock)
-            bar = clock['beat'] / 4 + 1   # there is no programme of the day here: one endless chapter
-            return self.answer({'kapitel': {'id': 'live', 'name': '', 'stil': '', 'tonart': '', 'bpm': clock['bpm'], 'welt': 'insel',
-                                            'start': 1, 'takte': 1000000}, 'kapitel_takt': bar - 1, 'art': 'lauf', 'kick': True,
-                                'an': [], 'label': ''})
+                return self.answer({'beat': clock['beat'], 'bpm': clock['bpm']})
+            self.seen(query)
+            bar = bar_of(clock)
+            if bar is None:
+                return self.answer({}, 503)
+            with self.lock:
+                show = self.current(bar)
+            return self.answer(programme(show, bar, clock['bpm'], clock['per']))
         parts = path.split('/')
         if not (path in ('', 'index.html') or parts[0] in ('src', 'assets', 'media', 'tracks', 'vendor')) or any(p in ('..', '') for p in parts if path):
             return self.send_error(404)
@@ -226,6 +364,26 @@ class Handler(SimpleHTTPRequestHandler):
         if self.headers.get('Range', '').startswith('bytes='):
             return self.send_range(file)
         super().do_GET()
+
+    def do_POST(self):
+        """/_show: the command `show`. The header keeps web pages out: they cannot send it to us without being asked first."""
+        if not self.local():
+            return
+        if self.path != '/_show' or self.headers.get('X-Cypher-Vision') != 'show' or self.headers.get('Origin'):
+            return self.send_error(403)
+        try:
+            size = int(self.headers.get('Content-Length') or 0)
+            order = json.loads(self.rfile.read(size)) if 0 < size <= 4000 else None
+            if not isinstance(order, dict):
+                raise BadShow('an order is a JSON object')
+            clock = find_studio(self.studio_asked, .5)[1]
+            with self.lock:
+                Handler.show = directed(self.current(bar_of(clock)), order, bar_of(clock))
+        except BadShow as e:
+            return self.answer({'error': str(e)}, 400)
+        except ValueError:
+            return self.answer({'error': 'an order is a JSON object'}, 400)
+        self.answer(self.showing(clock))
 
     def send_range(self, file):
         """byte ranges: without them the browser cannot seek in clips or tracks"""
@@ -382,7 +540,7 @@ def launch(port, studio):
     return lambda: child.pid if child.poll() is None else 0
 
 
-def start(asked_port, studio, foreground):
+def start(asked_port, studio, foreground, fresh=False):
     deadline = time.monotonic() + 6.5   # the caller gives us ten seconds
     studio = address(studio) if studio else None
     old = remembered('port')
@@ -393,7 +551,7 @@ def start(asked_port, studio, foreground):
         old = port
     if info:
         was = remembered('studio') if old == remembered('port') else None
-        if port == old and (not studio or studio == was):
+        if port == old and (not studio or studio == was) and info.get('version') == VERSION and not fresh:   # after an update the old server goes
             print('already running')
             say_where(port, info)
             return 0
@@ -444,24 +602,55 @@ def stop(port, asked=True):
     return 1
 
 
+def show(port, order):
+    """hand an order to the running stage and print what it says"""
+    if not running(port):
+        print('the stage is not running', file=sys.stderr)
+        return 1
+    request = urllib.request.Request(f'http://127.0.0.1:{port}/_show', json.dumps(order).encode(),
+                                     {'Content-Type': 'application/json', 'X-Cypher-Vision': 'show'})
+    try:
+        with urllib.request.urlopen(request, timeout=4) as r:
+            print(r.read().decode())
+            return 0
+    except urllib.error.HTTPError as e:
+        try:
+            print(json.loads(e.read())['error'], file=sys.stderr)
+        except (ValueError, KeyError, TypeError):
+            print(f'the stage refused ({e.code})', file=sys.stderr)
+    except OSError as e:
+        print(f'the stage did not answer: {e}', file=sys.stderr)
+    return 1
+
+
 def main():
     ap = argparse.ArgumentParser(prog='cypher-vision', description='Start, stop or ask the local stage server.')
-    ap.add_argument('command', choices=['start', 'stop', 'status'])
+    ap.add_argument('command', choices=['start', 'stop', 'status', 'show'])
     ap.add_argument('--port', type=int)
     ap.add_argument('--studio', metavar='URL',
                     help='address of a running cypher-dj (default: the configured one, then ' + USUAL_STUDIO + ')')
     ap.add_argument('--foreground', action='store_true', help='start: stay in this terminal')
+    ap.add_argument('--fresh', action='store_true', help='start: restart a stage that runs already (the installer does this after an update)')
+    told = ap.add_argument_group('show', 'what the running stage shows; bars are those of the studio')
+    told.add_argument('--world', help=', '.join(WORLDS) + ' (another world reloads the page)')
+    told.add_argument('--set', help=', '.join(SETS) + ' or none: grows on the island within 8 bars')
+    told.add_argument('--title', help='a title on the picture, at most 60 characters; empty takes it away')
+    told.add_argument('--break', type=int, metavar='BAR', help='the kick leaves here')
+    told.add_argument('--drop', type=int, metavar='BAR', help=f'and comes back here; alone it makes the {BREAK_BARS} bars before it the break, 0 takes an announced one back')
     ap.add_argument('--version', action='version', version=VERSION)
     args = ap.parse_args()
     studio = args.studio or os.environ.get('CYPHER_VISION_STUDIO')
     if args.command == 'start':
-        return start(args.port, studio, args.foreground)
+        return start(args.port, studio, args.foreground, args.fresh)
     port = stage_port(args.port)
     if args.command == 'stop':
         return stop(port, asked=bool(args.port))
+    if args.command == 'show':
+        return show(port, {k: v for k in ('world', 'set', 'title', 'break', 'drop') if (v := getattr(args, k)) is not None})
     info = running(port)
     connected = info['studio_connected'] if info and not args.studio else find_studio(studio, .4)[0] is not None
-    print(json.dumps({'version': info['version'] if info else VERSION, 'port': port, 'running': bool(info), 'studio_connected': connected}))
+    more = {k: info[k] for k in ('worlds', 'sets', 'show', 'views') if k in info} if info else {'worlds': WORLDS, 'sets': SETS}
+    print(json.dumps({'version': info['version'] if info else VERSION, 'port': port, 'running': bool(info), 'studio_connected': connected, **more}))
     return 0
 
 

@@ -115,8 +115,17 @@ Pick a world with `?welt=`:
 | `/?welt=halle` | a hall |
 | `/?welt=dach` | a roof |
 
-Sets are builds on the island: `club`, `dachgarten`, `flut`, `maschinen`, `trommeln`. They show in the broadcast stage. Without a
-studio you can look at one with `/?stream=1&sim=1&umbau=maschinen`; `sim=1` stands in for a programme. What each set reacts to is
+Sets are builds on the island: `club`, `dachgarten` (roof garden), `flut` (under water), `maschinen` (machines), `orbit` (space
+station), `trommeln` (drum circle). They show in the broadcast stage. While it follows a studio, a command changes it without a reload:
+
+```bash
+cypher-vision show --set maschinen --title "Iron Works"   # grows in over eight bars
+cypher-vision show --break 640 --drop 672                 # bars of the studio: the picture empties and opens there
+cypher-vision show --world dach                           # another world, every open page loads it
+```
+
+An agent that plays cypher-dj does the same with its tool `stage` (skill `djk-stage` of cypher-dj). `cypher-vision status` says
+what was asked for and what the open pages draw. Without a studio you can look at one with `/?stream=1&sim=1&umbau=maschinen`; `sim=1` stands in for a programme. What each set reacts to is
 wired in `graphen/`.
 
 ## Keys

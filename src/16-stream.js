@@ -16,10 +16,17 @@
     setze: bar => { if (SIM) { b0 = (bar - 1) * 4; t0 = performance.now(); } },   // test runs: jump to a bar
     on: (n, f) => { (H[n] = H[n] || []).push(f); } };
   const fire = (n, x) => { for (const f of H[n] || []) try { f(x); } catch (e) { console.error('stream', n, e); } };
-  const clockIn = async () => { try { const a = performance.now(), u = await (await fetch('/takt')).json(), m = (a + performance.now()) / 2;
+  const clockIn = async () => { try { const a = performance.now(), r = await fetch('/takt'), u = r.ok ? await r.json() : {}, m = (a + performance.now()) / 2;
+      if (!Number.isFinite(u.beat) || !(u.bpm > 0)) return;   // the studio is away: the clock runs on by itself
       const is = have ? S.beat() + (m - performance.now()) * bpm / 60000 : u.beat, err = u.beat - is;
       bpm = u.bpm; b0 = Math.abs(err) > .25 ? u.beat : is + err * .3; t0 = m; have = true; } catch (e) {} };
-  const standIn = async () => { try { S.st = await (await fetch('/stand')).json(); } catch (e) {} };
+  // every read of the programme also says what this page shows, so the command `cypher-vision status` can tell whether anybody sees it
+  const ME = Math.random().toString(36).slice(2, 10); let frames = 0, since = performance.now();
+  const mine = () => { const n = performance.now(), fps = frames * 1000 / Math.max(1, n - since), U = window.UMBAU, set = U?.jetzt || ''; frames = 0; since = n;
+    return new URLSearchParams({ view: ME, world: WELT, set, built: (U?.sets[set]?.k ?? 1).toFixed(2), fps: fps.toFixed(1), hidden: document.hidden ? 1 : 0 }); };
+  const standIn = async () => { try { const r = await fetch('/stand?' + mine()); if (r.ok) S.st = await r.json(); follow(); } catch (e) {} };
+  // another world was asked for: a world is a page of its own, so the page loads it. An address that forces a set (?umbau) stays where it is.
+  const follow = () => { const w = String(S.st?.kapitel?.welt || '').split(':')[0]; if (S.st?.follow && w && w !== WELT && !Q.has('umbau')) { Q.set('welt', w); location.search = Q; } };
   const simStand = () => { const b = S.bar(), c = (b - 1) % 16, s = b - c, art = c < 8 ? 'lauf' : c < 12 ? 'break' : 'aufbau', n = Math.floor((b - 1) / 64);
     S.st = { kapitel: { id: 'sim' + n % 3, name: ['Drum Circle', 'Engine Room', 'The Way Home'][n % 3], stil: ['Tribal Tech House', 'Hard Techno', 'Drum & Bass'][n % 3], tonart: 'E phrygian', bpm, welt: WELT, start: n * 64 + 1, takte: 64 },
       kapitel_takt: b - n * 64 - 1, art, kick: art === 'lauf', an: art === 'lauf' ? [1, 2, 3, 5, 6] : [5, 9], label: ['Log drum answers', 'Second break', 'Sub bass'][Math.floor(b / 8) % 3], drop: s + 16, break: c < 8 ? s + 8 : s + 24, danach: { name: 'Two Circles', stil: 'Tribal Tech House', bpm: 140 } }; };
@@ -27,7 +34,7 @@
   // the stage's own clock follows the pulse; its tempo guess is switched off
   tempoEstimate = () => {}; updateSection = () => {}; modeLock = false; mediaAuto = false;
   updaters.push((t, dt) => {
-    if (!have) return;
+    frames++; if (!have) return;
     const beat = S.beat(), half = bpm >= 150 ? 2 : 1, per = half * 60 / bpm, ph = beat / half % 1;
     A.bpm = bpm / half; TEMPO.period = per; const n = t + (1 - ph) * per; if (!TEMPO.next || Math.abs(((n - TEMPO.next + per / 2) % per + per) % per - per / 2) > .03) TEMPO.next = n;
     S.puls = Math.pow(1 - ph, 3);

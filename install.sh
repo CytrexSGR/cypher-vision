@@ -180,7 +180,7 @@ fi
 
 echo "Sending a stream (folder live/) is a further choice inside the stage and is not set up here."
 if [ "$START" = 1 ]; then
-    "$DIR/cypher-vision" start || die "the stage did not start; try: $DIR/cypher-vision start --port 8747"
+    "$DIR/cypher-vision" start --fresh || die "the stage did not start; try: $DIR/cypher-vision start --port 8747"
 else
     echo "start the stage with: cypher-vision start"
 fi
