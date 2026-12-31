@@ -1,0 +1,36 @@
+{
+  "format": "buehne/1",
+  "name": "trommeln",
+  "knoten": [
+    {"id": "kick", "art": "stimme", "stimme": "kick"},
+    {"id": "z_skins", "art": "ziel", "ziel": "trommeln.skins"},
+    {"id": "env_skins", "art": "huellkurve", "attack": 0.03, "decay": 0.4},
+    {"id": "snare", "art": "stimme", "stimme": "snare"},
+    {"id": "z_sparks", "art": "ziel", "ziel": "trommeln.sparks"},
+    {"id": "env_sparks", "art": "huellkurve", "attack": 0, "decay": 0.8},
+    {"id": "synth", "art": "stimme", "stimme": "synth"},
+    {"id": "z_mushrooms", "art": "ziel", "ziel": "trommeln.mushrooms"},
+    {"id": "keys_synth", "art": "klaviatur", "n": 8, "decay": 1.4},
+    {"id": "bass", "art": "stimme", "stimme": "bass"},
+    {"id": "z_crystals", "art": "ziel", "ziel": "trommeln.crystals"},
+    {"id": "wave_bass", "art": "welle", "n": 8, "schlaege": 1.5, "breite": 1.2},
+    {"id": "hat", "art": "stimme", "stimme": "hat"},
+    {"id": "z_fireflies", "art": "ziel", "ziel": "trommeln.fireflies"},
+    {"id": "env_fireflies", "art": "huellkurve", "attack": 0.08, "decay": 0.9},
+    {"id": "range_fireflies", "art": "bereich", "von": 0, "bis": 0.9}
+  ],
+  "kanten": [
+    {"von": "kick.trig", "nach": "env_skins.trig"},
+    {"von": "env_skins.aus", "nach": "z_skins.x"},
+    {"von": "snare.trig", "nach": "env_sparks.trig"},
+    {"von": "env_sparks.aus", "nach": "z_sparks.x"},
+    {"von": "synth.trig", "nach": "keys_synth.trig"},
+    {"von": "synth.midi", "nach": "keys_synth.ton"},
+    {"von": "keys_synth.feld", "nach": "z_mushrooms.feld"},
+    {"von": "bass.trig", "nach": "wave_bass.trig"},
+    {"von": "wave_bass.feld", "nach": "z_crystals.feld"},
+    {"von": "hat.trig", "nach": "env_fireflies.trig"},
+    {"von": "env_fireflies.aus", "nach": "range_fireflies.x"},
+    {"von": "range_fireflies.aus", "nach": "z_fireflies.x"}
+  ]
+}

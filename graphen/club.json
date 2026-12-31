@@ -1,0 +1,31 @@
+{
+  "format": "buehne/1",
+  "name": "club",
+  "knoten": [
+    {"id": "synth", "art": "stimme", "stimme": "synth"},
+    {"id": "z_ceiling", "art": "ziel", "ziel": "club.ceiling"},
+    {"id": "keys_synth", "art": "klaviatur", "n": 8, "decay": 1.0},
+    {"id": "bass", "art": "stimme", "stimme": "bass"},
+    {"id": "z_backwall", "art": "ziel", "ziel": "club.backwall"},
+    {"id": "wave_bass", "art": "welle", "n": 6, "schlaege": 1, "breite": 1.2},
+    {"id": "kick", "art": "stimme", "stimme": "kick"},
+    {"id": "z_pillars", "art": "ziel", "ziel": "club.pillars"},
+    {"id": "env_pillars", "art": "huellkurve", "attack": 0.03, "decay": 0.35},
+    {"id": "range_pillars", "art": "bereich", "von": 0, "bis": 0.7},
+    {"id": "snare", "art": "stimme", "stimme": "snare"},
+    {"id": "z_truss", "art": "ziel", "ziel": "club.truss"},
+    {"id": "env_truss", "art": "huellkurve", "attack": 0.03, "decay": 0.4}
+  ],
+  "kanten": [
+    {"von": "synth.trig", "nach": "keys_synth.trig"},
+    {"von": "synth.midi", "nach": "keys_synth.ton"},
+    {"von": "keys_synth.feld", "nach": "z_ceiling.feld"},
+    {"von": "bass.trig", "nach": "wave_bass.trig"},
+    {"von": "wave_bass.feld", "nach": "z_backwall.feld"},
+    {"von": "kick.trig", "nach": "env_pillars.trig"},
+    {"von": "env_pillars.aus", "nach": "range_pillars.x"},
+    {"von": "range_pillars.aus", "nach": "z_pillars.x"},
+    {"von": "snare.trig", "nach": "env_truss.trig"},
+    {"von": "env_truss.aus", "nach": "z_truss.x"}
+  ]
+}

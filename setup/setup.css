@@ -1,0 +1,115 @@
+/* The settings page of Cypher Vision. Colours of cypher-dj; Archivo, wide for what you read from across the room. */
+html { color-scheme: dark; }
+@font-face { font-family: Archivo; src: url('/assets/fonts/Archivo-VF.ttf'); font-weight: 100 900; font-stretch: 62% 125%; }
+:root { --bg: #0e0f12; --panel: #16181e; --line: #2a2d36; --text: #ececf0; --dim: #a3a7b4; --on: #2fd6c3; --wait: #e0a33e; --live: #ff5d5d; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); color: var(--text); font: 450 19px/1.45 Archivo, sans-serif; overflow: hidden; }
+header { padding: 18px 40px 0; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 750; font-stretch: 122%; font-size: 17px; color: var(--dim); margin-bottom: 10px; }
+
+/* the rail: every stop shows what is set there */
+#rail { display: flex; }
+#rail button { flex: 1; min-width: 0; background: none; border: 0; border-bottom: 4px solid transparent; border-radius: 0; text-align: left; padding: 6px 14px 14px 0; }
+#rail .name { display: flex; align-items: center; gap: 10px; font-weight: 700; font-stretch: 112%; font-size: 20px; color: var(--dim); }
+#rail .name::after { content: ''; flex: 1; height: 2px; background: var(--line); }
+#rail button:last-child .name::after { display: none; }
+#rail .value { display: block; font-size: 16px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rail button[aria-current] { border-bottom-color: var(--on); }
+#rail button[aria-current] .name, #rail button[aria-current] .value { color: var(--text); }
+#rail button.done .name::after { background: var(--on); }
+#rail .value.live { color: var(--live); font-weight: 700; }
+
+main { display: grid; grid-template-columns: minmax(440px, 5fr) 7fr; gap: 48px; min-height: 0; padding: 0 40px; }
+#left, #right { overflow-y: auto; min-height: 0; padding: 28px 6px 28px 0; }
+#right:empty { display: none; }
+h1 { font-weight: 720; font-stretch: 116%; font-size: clamp(30px, 2.6vw, 46px); line-height: 1.1; margin-bottom: 20px; text-wrap: balance; }
+h2 { font-weight: 700; font-stretch: 112%; font-size: 21px; margin: 22px 0 8px; }
+p + p { margin-top: 8px; }
+.dim { color: var(--dim); }
+.small { font-size: 16px; }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+button, .button { background: var(--panel); border: 2px solid var(--line); border-radius: 8px; padding: 9px 20px; cursor: pointer; font-weight: 650; text-decoration: none; color: var(--text); display: inline-block; }
+button:hover, .button:hover { border-color: var(--dim); }
+button.go { background: var(--on); border-color: var(--on); color: #06231f; }
+button.stop { border-color: var(--live); }
+button.quiet { background: none; border-color: transparent; color: var(--dim); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 3px solid var(--on); outline-offset: 3px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+
+/* big choices: real radio buttons, so arrow keys work */
+fieldset { border: 0; }
+fieldset .seg, .seg + p { margin-bottom: 2px; }
+legend { font-weight: 700; font-stretch: 112%; font-size: 21px; padding: 18px 0 8px; }
+h1 + fieldset > legend, legend.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.choices label { display: block; position: relative; padding: 14px 18px 14px 56px; margin-bottom: 10px; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; cursor: pointer; }
+.choices input { position: absolute; left: 20px; top: 20px; width: 20px; height: 20px; accent-color: var(--on); }
+.choices b { display: block; font-size: 23px; font-weight: 700; }
+.choices span { color: var(--dim); font-size: 17px; }
+.choices label:has(:checked) { border-color: var(--on); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.seg span { display: block; padding: 7px 16px; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); }
+.seg :checked + span { border-color: var(--on); background: #12312f; font-weight: 700; }
+.seg :focus-visible + span { outline: 3px solid var(--on); outline-offset: 2px; }
+.check { display: flex; gap: 12px; align-items: center; margin-top: 12px; cursor: pointer; }
+.check input { width: 22px; height: 22px; accent-color: var(--on); }
+.check:has(:disabled) { opacity: .5; }
+
+.field { display: block; margin-top: 14px; }
+.field > span { display: block; font-weight: 650; margin-bottom: 4px; }
+input[type=text], input[type=password], select, textarea { width: 100%; max-width: 520px; background: var(--bg); border: 2px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+.field .row { flex-wrap: nowrap; margin: 0; }
+.error { color: var(--wait); font-weight: 650; }
+.error:empty { display: none; }
+
+/* results on the right */
+.card { background: var(--panel); border-radius: 14px; padding: 24px 28px; }
+.card + .card { margin-top: 18px; }
+.huge { font-weight: 780; font-stretch: 120%; font-size: clamp(48px, 5vw, 84px); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.meter { height: 56px; background: var(--bg); border-radius: 8px; overflow: hidden; margin: 14px 0 8px; }
+.meter i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--on); }
+.screen { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); container-type: inline-size; }
+.screen iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; border: 0; transform-origin: 0 0; pointer-events: none; }
+.copy { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+.copy code { flex: 1; font: 700 24px/1.3 Archivo, sans-serif; background: var(--bg); border-radius: 8px; padding: 10px 14px; overflow-wrap: anywhere; user-select: all; }
+ol.steps { padding-left: 24px; }
+summary { cursor: pointer; font-weight: 700; font-size: 21px; }
+.card > h2:first-child, details h2 { margin-top: 0; }
+details h2 { display: none; }
+ol.steps li { margin-top: 6px; }
+
+/* the three things a broadcast needs, in order; only the last one is "live" */
+.chain { list-style: none; margin-top: 18px; }
+.chain li { position: relative; padding: 0 0 26px 56px; }
+.chain li::before { content: ''; position: absolute; left: 0; top: 4px; width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--dim); }
+.chain li::after { content: ''; position: absolute; left: 14px; top: 38px; bottom: 2px; width: 2px; background: var(--line); }
+.chain li:last-child::after { display: none; }
+.chain li.yes::before { background: var(--on); border-color: var(--on); }
+.chain li.no::before { border-color: var(--wait); }
+.chain li.unknown::before { border-style: dashed; }
+.chain li.yes.viewers::before { background: var(--live); border-color: var(--live); }
+.chain b { display: block; font-size: 26px; }
+.big.live { color: var(--live); }
+.big.wait { color: var(--wait); }
+
+.checks { list-style: none; }
+.checks li { display: flex; justify-content: space-between; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.checks b { font-size: 22px; }
+.checks .ok { color: var(--on); text-align: right; }
+.checks .todo { color: var(--wait); text-align: right; }
+
+footer { display: flex; gap: 12px; align-items: center; padding: 14px 40px 18px; border-top: 1px solid var(--line); }
+footer:empty { display: none; }
+footer .gap { flex: 1; }
+#toast { position: fixed; right: 40px; top: 16px; color: var(--on); font-weight: 650; opacity: 0; transition: opacity .25s; }
+#toast.show { opacity: 1; }
+#toast.bad { color: var(--wait); }
+
+@media (max-width: 1400px) { body { font-size: 17px; } main { gap: 32px; padding: 0 28px; } header { padding: 14px 28px 0; } footer { padding: 12px 28px 14px; }
+  #left, #right { padding-top: 20px; padding-bottom: 20px; } h1 { margin-bottom: 14px; } .choices label { padding-top: 10px; padding-bottom: 10px; } .choices input { top: 15px; } .choices b { font-size: 20px; } }
+@media (max-width: 900px) { body { overflow: auto; height: auto; } main { display: block; } #left, #right { overflow: visible; } #rail { overflow-x: auto; } #rail button { flex: 0 0 140px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

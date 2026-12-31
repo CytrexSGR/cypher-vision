@@ -1,0 +1,36 @@
+{
+  "format": "buehne/1",
+  "name": "dachgarten",
+  "knoten": [
+    {"id": "synth", "art": "stimme", "stimme": "synth"},
+    {"id": "z_lanterns", "art": "ziel", "ziel": "dachgarten.lanterns"},
+    {"id": "keys_synth", "art": "klaviatur", "n": 8, "decay": 1.4},
+    {"id": "bass", "art": "stimme", "stimme": "bass"},
+    {"id": "z_blossoms", "art": "ziel", "ziel": "dachgarten.blossoms"},
+    {"id": "wave_bass", "art": "welle", "n": 6, "schlaege": 1, "breite": 1.2},
+    {"id": "kick", "art": "stimme", "stimme": "kick"},
+    {"id": "z_strings", "art": "ziel", "ziel": "dachgarten.strings"},
+    {"id": "env_strings", "art": "huellkurve", "attack": 0.03, "decay": 0.45},
+    {"id": "hat", "art": "stimme", "stimme": "hat"},
+    {"id": "z_fireflies", "art": "ziel", "ziel": "dachgarten.fireflies"},
+    {"id": "env_fireflies", "art": "huellkurve", "attack": 0.08, "decay": 0.9},
+    {"id": "range_fireflies", "art": "bereich", "von": 0, "bis": 0.9},
+    {"id": "sections", "art": "abschnitt"},
+    {"id": "calm", "art": "glaetten", "zeit": 1.5},
+    {"id": "z_calm", "art": "ziel", "ziel": "dachgarten.calm"}
+  ],
+  "kanten": [
+    {"von": "synth.trig", "nach": "keys_synth.trig"},
+    {"von": "synth.midi", "nach": "keys_synth.ton"},
+    {"von": "keys_synth.feld", "nach": "z_lanterns.feld"},
+    {"von": "bass.trig", "nach": "wave_bass.trig"},
+    {"von": "wave_bass.feld", "nach": "z_blossoms.feld"},
+    {"von": "kick.trig", "nach": "env_strings.trig"},
+    {"von": "env_strings.aus", "nach": "z_strings.x"},
+    {"von": "hat.trig", "nach": "env_fireflies.trig"},
+    {"von": "env_fireflies.aus", "nach": "range_fireflies.x"},
+    {"von": "range_fireflies.aus", "nach": "z_fireflies.x"},
+    {"von": "sections.break", "nach": "calm.x"},
+    {"von": "calm.aus", "nach": "z_calm.x"}
+  ]
+}

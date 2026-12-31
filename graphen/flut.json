@@ -1,0 +1,31 @@
+{
+  "format": "buehne/1",
+  "name": "flut",
+  "knoten": [
+    {"id": "synth", "art": "stimme", "stimme": "synth"},
+    {"id": "z_jellies", "art": "ziel", "ziel": "flut.jellies"},
+    {"id": "keys_synth", "art": "klaviatur", "n": 8, "decay": 1.6},
+    {"id": "bass", "art": "stimme", "stimme": "bass"},
+    {"id": "z_corals", "art": "ziel", "ziel": "flut.corals"},
+    {"id": "wave_bass", "art": "welle", "n": 8, "schlaege": 1.5, "breite": 1.2},
+    {"id": "kick", "art": "stimme", "stimme": "kick"},
+    {"id": "z_kelp", "art": "ziel", "ziel": "flut.kelp"},
+    {"id": "env_kelp", "art": "huellkurve", "attack": 0.03, "decay": 0.5},
+    {"id": "hat", "art": "stimme", "stimme": "hat"},
+    {"id": "z_plankton", "art": "ziel", "ziel": "flut.plankton"},
+    {"id": "env_plankton", "art": "huellkurve", "attack": 0.08, "decay": 0.9},
+    {"id": "range_plankton", "art": "bereich", "von": 0, "bis": 0.8}
+  ],
+  "kanten": [
+    {"von": "synth.trig", "nach": "keys_synth.trig"},
+    {"von": "synth.midi", "nach": "keys_synth.ton"},
+    {"von": "keys_synth.feld", "nach": "z_jellies.feld"},
+    {"von": "bass.trig", "nach": "wave_bass.trig"},
+    {"von": "wave_bass.feld", "nach": "z_corals.feld"},
+    {"von": "kick.trig", "nach": "env_kelp.trig"},
+    {"von": "env_kelp.aus", "nach": "z_kelp.x"},
+    {"von": "hat.trig", "nach": "env_plankton.trig"},
+    {"von": "env_plankton.aus", "nach": "range_plankton.x"},
+    {"von": "range_plankton.aus", "nach": "z_plankton.x"}
+  ]
+}

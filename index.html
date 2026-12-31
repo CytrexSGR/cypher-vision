@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cypher Vision</title>
+<script src="src/rec.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #panel {
+    position: fixed; left: 16px; bottom: 16px; padding: 12px 14px; border-radius: 10px;
+    background: rgba(10, 6, 24, .72); color: #cfe9ff; font-size: 13px; line-height: 1.5;
+    border: 1px solid rgba(120, 200, 255, .25); backdrop-filter: blur(6px);
+    transition: opacity .6s; max-width: 360px;
+  }
+  #panel.hidden { opacity: 0; pointer-events: none; }
+  #panel button, #panel select {
+    background: #1b1240; color: #dff; border: 1px solid #4a3a9a; border-radius: 6px;
+    padding: 4px 8px; margin: 2px 4px 2px 0; font: inherit; cursor: pointer;
+  }
+  #panel select { max-width: 330px; }
+  #panel .dim { color: #8aa; font-size: 12px; }
+  #status { color: #7ff; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <div><b>CYPHER VISION</b> · <span id="status">demo</span> · <span id="beatinfo">tempo …</span></div>
+  <div>
+    <button id="btnCapture">Listen to audio input</button>
+    <button id="btnFile">Open file</button>
+    <button id="btnDemo">Play demo track</button>
+    <button id="btnMedia">Add images/videos</button>
+  </div>
+  <div id="tracks"></div>
+  <div><select id="devices" style="display:none"></select></div>
+  <div class="dim">To visualize whatever this computer is playing, see “Music without cypher-dj” in the README.<br>
+  Z / double-click: zoom into the screen · wheel: closer · 1–4: visuals · 9: asteroids · 8: hopper · 5: armada · 6: crawler · 7: twist · W: screen show · V: ship cam · M: media on/off · N: next media · C: camera auto/free · F: fullscreen · H: hide panel</div>
+  <input type="file" id="file" accept="audio/*" style="display:none">
+  <input type="file" id="mfile" accept="image/*,video/*" multiple style="display:none">
+  <div class="dim" id="mediaInfo"></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+<script type="module" src="src/boot.js"></script>
+</body>
+</html>

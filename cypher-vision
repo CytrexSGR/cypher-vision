@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""cypher-vision start|stop|status [--port N] [--studio URL]
+
+Runs the stage server of this folder on 127.0.0.1 and nothing else: nothing is sent anywhere, nothing is set up.
+status prints one JSON line {version, port, running, studio_connected}. Interface: docs/STUDIO.md.
+One stage per user. The server runs in the systemd user unit cypher-vision, where there is a user manager.
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+sys.dont_write_bytecode = True   # leave nothing behind in the installed folder
+VERSION = '0.1.0'
+ROOT = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / 'tools'))
+import config  # noqa: E402
+import maschinen  # noqa: E402
+STATE = pathlib.Path(os.environ.get('XDG_STATE_HOME') or pathlib.Path.home() / '.local/state') / 'cypher-vision'
+USUAL_STUDIO = 'http://127.0.0.1:47300'
+UNIT = (os.environ.get('CYPHER_VISION_UNIT') or 'cypher-vision') + '.service'
+MEDIA_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm', '.mov')
+TEXTURES = ('tx_', 'pano_')   # surfaces the parts load by name: not pictures for the wall
+TRACK_EXT = ('.mp3', '.wav', '.ogg', '.flac', '.m4a')
+# what the page asks for and an install without media does not have
+EMPTY = {'media/freigabe.json': [], 'media/tanz.json': [], 'media/texturen.json': {}, 'media/beats.json': {},
+         'media/tanz_skelett.json': {'knochen': 17, 'loops': []}, 'media/tanz_schritte.json': {'knochen': 17, 'loops': []}, 'media/figures.json': {}}
+
+
+def saved():
+    """The settings of the setup page, read only; an empty dict when there are none."""
+    path = os.environ.get('CYPHER_VISION_CONFIG') or '~/.config/cypher-vision/config.json'
+    try:
+        data = json.loads(pathlib.Path(path).expanduser().read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def section(name):
+    value = saved().get(name)
+    return value if isinstance(value, dict) else {}
+
+
+def read(url, timeout=1.5):
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def address(url):
+    """the studio only answers to 127.0.0.1, another name for this computer gets 421"""
+    return re.sub(r'^(https?://)localhost(?=[:/]|$)', r'\g<1>127.0.0.1', url.rstrip('/'))
+
+
+def studios(asked):
+    """the addresses a studio may answer at, the chosen one first"""
+    if asked:
+        return [address(asked)]
+    chosen = section('sound').get('studio_url')
+    return [address(u) for u in (chosen, USUAL_STUDIO) if isinstance(u, str) and u.startswith(('http://', 'https://'))]
+
+
+def find_studio(asked, timeout=1):
+    """(address, clock) of the first studio that answers, else (None, None)"""
+    for url in studios(asked):
+        try:
+            clock = read(url + '/lage', timeout=timeout)['uhr']
+            return url, {'beat': clock['beat'], 'bpm': clock['bpm']}
+        except Exception:
+            pass
+    return None, None
+
+
+class Handler(SimpleHTTPRequestHandler):
+    studio_asked = None
+    cache = {}
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=str(ROOT), **k)
+
+    def log_message(self, *a):
+        pass
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Accept-Ranges', 'bytes')
+        super().end_headers()
+
+    def answer(self, data, status=200):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
+    def local(self):
+        """only our own address: a web page elsewhere must not reach this server by a made-up name"""
+        port = self.server.server_address[1]
+        if self.headers.get('Host', '') in (f'127.0.0.1:{port}', f'localhost:{port}'):
+            return True
+        self.send_error(403)
+        return False
+
+    def studio_read(self, path, seconds):
+        """a read of the studio, kept for a moment; None while there is no studio"""
+        when, data = self.cache.get(path, (-1e9, None))
+        if time.monotonic() - when >= seconds:
+            self.cache[path] = (time.monotonic(), data)
+            url = self.studio_url()
+            try:
+                data = read(url + '/' + path) if url else None
+            except Exception:
+                data = None
+            self.cache[path] = (time.monotonic(), data)
+        return data
+
+    def machines(self):
+        """what the groove boxes of the studio play; nothing without a studio"""
+        url = self.studio_url()
+        if not url:
+            return []
+        if self.cache.get('boxes', ('',))[0] != url:
+            folder = os.environ.get('CYPHERDJ_ARR') or os.path.expanduser('~/.cache/cypherdj/arr')
+            self.cache['boxes'] = (url, maschinen.Quelle(lambda p: read(f'{url}/{p}'), folder))
+        return self.cache['boxes'][1].antwort()
+
+    def studio_url(self):
+        when, url = self.cache.get('', (-1e9, None))
+        if time.monotonic() - when >= 5:
+            self.cache[''] = (time.monotonic(), url)
+            url = find_studio(self.studio_asked)[0]
+            self.cache[''] = (time.monotonic(), url)
+        return url
+
+    def route(self, path, query):
+        """the reads the page makes next to its files"""
+        media = ROOT / 'media'
+        if path == '_cypher-vision':
+            return {'app': 'cypher-vision', 'version': VERSION, 'port': self.server.server_address[1], 'pid': os.getpid(),
+                    'studio_connected': find_studio(self.studio_asked, .5)[0] is not None}
+        if path == 'media.json':
+            world = query.get('welt', [''])[0]
+            folder = media / world if world.isalnum() and (media / world).is_dir() else media
+            names = sorted(f.name for f in folder.glob('*') if f.suffix.lower() in MEDIA_EXT and not f.name.startswith(TEXTURES)) \
+                if folder.is_dir() else []
+            return names if folder == media else [f'{world}/{n}' for n in names]
+        if path == 'tracks.json':
+            return sorted(f.name for f in (ROOT / 'tracks').glob('*') if f.suffix.lower() in TRACK_EXT)
+        if path == 'marken.json':
+            return None
+        if path == 'captions':
+            return config.captions()
+        if path == 'graph':
+            world = query.get('welt', [''])[0]
+            try:
+                return (ROOT / 'graphen' / f'{world}.json').read_bytes() if world.replace('-', '').replace('_', '').isalnum() else None
+            except OSError:
+                return None
+        if path == 'pegel':
+            meters = (self.studio_read('pegel?sek=1', .2) or {}).get('kanaele', {})
+            return {'kanaele': {n: {'max_db': v.get('max_db'), 'median_db': v.get('median_db')} for n, v in meters.items()
+                                if n == 'master' or n.startswith('strom/')}}
+        if path == 'muster':
+            streams = []
+            for n in (1, 2, 3, 5, 6, 7, 9, 10):
+                d = self.studio_read(f'strudel?strom={n}', 1.8)
+                if d and d.get('text'):
+                    streams.append({'strom': n, 'text': d['text'], 'zeit': d.get('zeit'), 'ab_beat': (d.get('status') or {}).get('ab_beat')})
+            return streams
+        if path == 'maschinen':
+            return self.machines()
+        if path == 'media/freigabe.json':   # the starter set and every pack bring their own list
+            clips = {}
+            for f in sorted(media.glob('freigabe*.json')):
+                try:
+                    clips.update({c['datei']: c for c in json.loads(f.read_text()) if (media / c['datei']).is_file()})
+                except (OSError, ValueError, TypeError, KeyError):
+                    pass
+            return list(clips.values())
+        if path == 'schritte':
+            return self.studio_read('schritte?takte=1', 1.2) or {}
+        return [] if path == 'griffe' else {}   # griffe, notiz, wuensche: nothing is written for them here
+
+    def do_GET(self):
+        if not self.local():
+            return
+        url = urllib.parse.urlsplit(self.path)
+        path = urllib.parse.unquote(url.path).strip('/')
+        query = urllib.parse.parse_qs(url.query)
+        if path == 'favicon.ico':
+            self.send_response(204)
+            return self.end_headers()
+        if path in ('_cypher-vision', 'media.json', 'tracks.json', 'marken.json', 'graph', 'pegel', 'muster', 'schritte', 'notiz', 'wuensche', 'griffe', 'captions',
+                    'maschinen', 'media/freigabe.json'):
+            return self.answer(self.route(path, query))
+        if path in ('takt', 'stand'):
+            studio, clock = find_studio(self.studio_asked)
+            if not studio:
+                return self.answer({}, 503)
+            if path == 'takt':
+                return self.answer(clock)
+            bar = clock['beat'] / 4 + 1   # there is no programme of the day here: one endless chapter
+            return self.answer({'kapitel': {'id': 'live', 'name': '', 'stil': '', 'tonart': '', 'bpm': clock['bpm'], 'welt': 'insel',
+                                            'start': 1, 'takte': 1000000}, 'kapitel_takt': bar - 1, 'art': 'lauf', 'kick': True,
+                                'an': [], 'label': ''})
+        parts = path.split('/')
+        if not (path in ('', 'index.html') or parts[0] in ('src', 'assets', 'media', 'tracks', 'vendor')) or any(p in ('..', '') for p in parts if path):
+            return self.send_error(404)
+        file = ROOT / (path or 'index.html')
+        if not file.is_file():
+            if path in EMPTY:
+                return self.answer(EMPTY[path])
+            return self.send_error(404)
+        if self.headers.get('Range', '').startswith('bytes='):
+            return self.send_range(file)
+        super().do_GET()
+
+    def send_range(self, file):
+        """byte ranges: without them the browser cannot seek in clips or tracks"""
+        size = file.stat().st_size
+        first, _, last = self.headers['Range'][6:].split(',')[0].partition('-')
+        try:
+            start = int(first) if first else max(0, size - int(last))
+            end = min(size - 1, int(last)) if first and last else size - 1
+        except ValueError:
+            return self.send_error(416)
+        if start >= size or start > end:
+            return self.send_error(416)
+        self.send_response(206)
+        self.send_header('Content-Type', self.guess_type(str(file)))
+        self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+        self.send_header('Content-Length', str(end - start + 1))
+        self.end_headers()
+        with file.open('rb') as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                left -= len(chunk)
+
+    def do_HEAD(self):
+        if self.local():
+            super().do_HEAD()
+
+    def list_directory(self, path):
+        self.send_error(404)
+
+
+def serve(port, studio):
+    Handler.studio_asked = studio
+    setup = ROOT / 'tools/setup_routes.py'
+    if setup.is_file():   # the setup page, when this copy has it
+        sys.path.insert(0, str(setup.parent))
+        try:
+            import setup_routes
+            setup_routes.install(Handler, asked=studio)
+        except ImportError as e:
+            print(f'no setup page: {e} (pip install websockets)', file=sys.stderr)
+    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    remember(port, studio)   # only now: the port is ours
+    server.serve_forever()
+
+
+def remember(port, studio):
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / 'run.json').write_text(json.dumps({'port': port, 'studio': studio}))
+
+
+def remembered(key):
+    try:
+        return json.loads((STATE / 'run.json').read_text())[key]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def running(port):
+    """what our server on this port says about itself, or None"""
+    try:
+        info = read(f'http://127.0.0.1:{port}/_cypher-vision', timeout=1.8)
+        return info if isinstance(info, dict) and info.get('app') == 'cypher-vision' else None
+    except Exception:
+        return None
+
+
+def chosen_port(asked):
+    if asked:
+        return asked
+    for value in (os.environ.get('CYPHER_VISION_PORT'), remembered('port'), section('stage').get('port')):
+        try:
+            if value and 0 < int(value) < 65536:
+                return int(value)
+        except (TypeError, ValueError):
+            pass
+    return 8737
+
+
+def stage_port(asked):
+    """the port stop and status mean: the one given, else that of the stage that runs, else the one a start would take"""
+    if asked:
+        return asked
+    last = remembered('port')
+    return last if last and running(last) else chosen_port(None)
+
+
+def systemd(*args):
+    env = dict(os.environ)
+    env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
+    try:
+        return subprocess.run(args, capture_output=True, text=True, env=env, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return subprocess.CompletedProcess(args, 1, '', '')
+
+
+def user_units():
+    return bool(shutil.which('systemd-run')) and systemd('systemctl', '--user', 'show-environment').returncode == 0
+
+
+def unit_pid():
+    """the process of our unit, 0 when it does not run"""
+    out = systemd('systemctl', '--user', 'show', '-p', 'MainPID', '--value', UNIT).stdout.strip()
+    return int(out) if out.isdigit() else 0
+
+
+def say_where(port, info):
+    base = f'http://127.0.0.1:{port}'
+    print(f'stage:    {base}/' + ('?stream=1   (follows the studio)' if info['studio_connected'] else '   (its own audio input or file)'))
+    try:
+        urllib.request.urlopen(base + '/setup', timeout=2).close()
+        print(f'settings: {base}/setup')
+    except OSError:
+        pass
+
+
+def free(port):
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(('127.0.0.1', port))
+            return True
+        except OSError:
+            return False
+
+
+def launch(port, studio):
+    """the server in the background; returns a function that says which process it is, 0 once it is gone"""
+    command = [sys.executable, str(pathlib.Path(__file__).resolve()), 'start', '--foreground', '--port', str(port)]
+    command += ['--studio', studio] if studio else []
+    STATE.mkdir(parents=True, exist_ok=True)
+    log = STATE / 'server.log'
+    log.write_text('')
+    if user_units():
+        # a unit of its own: whoever called us may be restarted, the stage stays
+        systemd('systemctl', '--user', 'stop', UNIT)
+        passed = [f'--setenv={k}={v}' for k, v in os.environ.items()
+                  if k in ('HOME', 'PATH', 'PYTHONUSERBASE') or k.startswith(('CYPHER_VISION_', 'XDG_'))]
+        r = systemd('systemd-run', '--user', '--quiet', '--collect', f'--unit={UNIT}', '-p', 'TimeoutStopSec=4',
+                    '-p', f'StandardOutput=append:{log}', '-p', f'StandardError=append:{log}', *passed, *command)
+        if r.returncode == 0:
+            return unit_pid
+        log.write_text(r.stderr)
+        return lambda: 0
+    with open(log, 'a') as out:
+        child = subprocess.Popen(command, stdout=out, stderr=out, stdin=subprocess.DEVNULL, start_new_session=True)
+    return lambda: child.pid if child.poll() is None else 0
+
+
+def start(asked_port, studio, foreground):
+    deadline = time.monotonic() + 6.5   # the caller gives us ten seconds
+    studio = address(studio) if studio else None
+    old = remembered('port')
+    info = running(old) if old else None
+    port = asked_port or (old if info else chosen_port(None))
+    if not info:
+        info = running(port)
+        old = port
+    if info:
+        was = remembered('studio') if old == remembered('port') else None
+        if port == old and (not studio or studio == was):
+            print('already running')
+            say_where(port, info)
+            return 0
+        # one stage per user: move it, or give it the other studio
+        studio = studio or was
+        if port != old and not free(port):
+            print(f'port {port} is in use, the stage stays on port {old}', file=sys.stderr)
+            return 1
+        if stop(old):
+            return 1
+    if foreground:
+        serve(port, studio)
+        return 0
+    process = launch(port, studio)
+    while time.monotonic() < deadline:
+        pid = process()
+        if not pid:
+            break
+        info = running(port)
+        if info and info['pid'] == pid:
+            say_where(port, info)
+            return 0
+        time.sleep(.1)
+    print(f'the server did not start on port {port} (in use?), see {STATE / "server.log"}', file=sys.stderr)
+    return 1
+
+
+def stop(port, asked=True):
+    info = running(port)
+    ours = user_units() and unit_pid()
+    if not info:
+        if ours and not asked:   # it runs but does not answer
+            systemd('systemctl', '--user', 'stop', UNIT)
+            print('stopped')
+        else:
+            print(f'no cypher-vision server on port {port}')
+        return 0
+    if ours == info['pid']:
+        systemd('systemctl', '--user', 'stop', UNIT)
+    else:
+        os.kill(info['pid'], signal.SIGTERM)
+    for _ in range(40):
+        if not running(port):
+            print('stopped')
+            return 0
+        time.sleep(.1)
+    print('the server did not stop', file=sys.stderr)
+    return 1
+
+
+def main():
+    ap = argparse.ArgumentParser(prog='cypher-vision', description='Start, stop or ask the local stage server.')
+    ap.add_argument('command', choices=['start', 'stop', 'status'])
+    ap.add_argument('--port', type=int)
+    ap.add_argument('--studio', metavar='URL',
+                    help='address of a running cypher-dj (default: the configured one, then ' + USUAL_STUDIO + ')')
+    ap.add_argument('--foreground', action='store_true', help='start: stay in this terminal')
+    ap.add_argument('--version', action='version', version=VERSION)
+    args = ap.parse_args()
+    studio = args.studio or os.environ.get('CYPHER_VISION_STUDIO')
+    if args.command == 'start':
+        return start(args.port, studio, args.foreground)
+    port = stage_port(args.port)
+    if args.command == 'stop':
+        return stop(port, asked=bool(args.port))
+    info = running(port)
+    connected = info['studio_connected'] if info and not args.studio else find_studio(studio, .4)[0] is not None
+    print(json.dumps({'version': info['version'] if info else VERSION, 'port': port, 'running': bool(info), 'studio_connected': connected}))
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

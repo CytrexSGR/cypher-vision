@@ -1,0 +1,74 @@
+[
+  {
+    "id": "minor_second",
+    "file": "chapters/minor_second.py",
+    "name": "Minor Second",
+    "stil": "Hard techno",
+    "tonart": "C phrygian",
+    "bpm": 152,
+    "devices": {
+      "erz/2": "schranz:-7",
+      "erz/10": "schranzb:-6"
+    }
+  },
+  {
+    "id": "minor_second_act_two",
+    "file": "chapters/minor_second_act_two.py",
+    "name": "Minor Second, Act Two",
+    "stil": "Hard techno with a strut",
+    "tonart": "C phrygian",
+    "bpm": 152
+  },
+  {
+    "id": "backchat",
+    "file": "chapters/backchat.py",
+    "name": "Backchat",
+    "stil": "Hard Tech House",
+    "tonart": "E dorian",
+    "bpm": 136,
+    "devices": {
+      "erz/2": "funk:-5",
+      "erz/10": "electro:-4"
+    }
+  },
+  {
+    "id": "talk_box",
+    "file": "chapters/talk_box.py",
+    "name": "Talk Box",
+    "stil": "funky tech house",
+    "tonart": "A dorian",
+    "bpm": 130,
+    "devices": {
+      "erz/2": "tribal:-6",
+      "erz/10": "electro:-4"
+    },
+    "welt": "insel:club"
+  },
+  {
+    "id": "talk_box_voices",
+    "file": "chapters/talk_box_voices.py",
+    "name": "Talk Box, Voices",
+    "stil": "funky tech house",
+    "tonart": "A dorian",
+    "bpm": 130,
+    "devices": {
+      "erz/2": "tribal:-6",
+      "erz/10": "electro:-4",
+      "erz/7": "name of your sampler graph for voice set a:-200"
+    },
+    "welt": "insel:club"
+  },
+  {
+    "id": "pressure_valve",
+    "file": "chapters/pressure_valve.py",
+    "name": "Pressure Valve",
+    "stil": "Hard Tech House",
+    "tonart": "F minor",
+    "bpm": 137,
+    "devices": {
+      "erz/2": "funk:-5",
+      "erz/10": "electro:-4",
+      "erz/7": "name of your sampler graph for voice set a:-200"
+    }
+  }
+]

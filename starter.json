@@ -1,0 +1,22 @@
+{
+  "url": "https://github.com/CytrexSGR/cypher-vision/releases/download/media-1/starter.tar",
+  "bytes": 156098560,
+  "sha256": "505dd92bcff2287351aad37f49e8ef1833dca71244ed65b96b8a377bf79a1f8e",
+  "more": {
+    "media": {
+      "url": "https://github.com/CytrexSGR/cypher-vision/releases/download/media-1/media.tar",
+      "bytes": 952412160,
+      "sha256": "8e1d963f32f69a93efd7dcb0559629aa3c7ca45c084759fcf0b997dd1e28c812"
+    },
+    "visuals-1": {
+      "url": "https://github.com/CytrexSGR/cypher-vision/releases/download/media-1/visuals-1.tar",
+      "bytes": 1880832000,
+      "sha256": "b2212c3bf080285bf7293e156068b81b74a5201d8ff68a284d5af534db3de2c3"
+    },
+    "visuals-2": {
+      "url": "https://github.com/CytrexSGR/cypher-vision/releases/download/media-1/visuals-2.tar",
+      "bytes": 750929920,
+      "sha256": "bc2cda8b867036b04efe4804a3cd5c44a72901f2e1e3d21ad522260ce1f99a67"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "a": {"graph": "name of your sampler graph for voice set a", "phrases": [
+    {"note": 0, "id": "talk_to_me", "text": "Talk to me."},
+    {"note": 1, "id": "who_is_talking", "text": "Who's talking?"},
+    {"note": 2, "id": "i_heard_you", "text": "I heard you."},
+    {"note": 3, "id": "say_it_again", "text": "Say it again."},
+    {"note": 4, "id": "check_the_pressure", "text": "Check the pressure."},
+    {"note": 5, "id": "more_pressure", "text": "More pressure."},
+    {"note": 6, "id": "turn_the_valve", "text": "Turn the valve."},
+    {"note": 7, "id": "let_it_out", "text": "Let it out."}
+  ]},
+  "b": {"graph": "name of your sampler graph for voice set b", "phrases": [
+    {"note": 0, "id": "talk_to_me", "text": "Talk to me."},
+    {"note": 1, "id": "knock_twice", "text": "Knock twice."},
+    {"note": 2, "id": "one_more_time", "text": "One more time."},
+    {"note": 3, "id": "dont_stop_now", "text": "Don't stop now."},
+    {"note": 4, "id": "played_live", "text": "Played live."},
+    {"note": 5, "id": "say_it_again", "text": "Say it again."},
+    {"note": 6, "id": "i_heard_you", "text": "I heard you."},
+    {"note": 7, "id": "talk_to_me_2", "text": "Talk to me."}
+  ]}
+}

@@ -1,0 +1,6 @@
+[
+ {"id": "bounce", "bvh": "bvh/bounce", "bpm": 126, "first_beat": 0.21, "style": "house"},
+ {"id": "slow_clip", "bvh": "bvh/slow_clip/take.bvh", "bpm": 87, "double": true, "frames": 128, "suits": ["break"]},
+ {"id": "loose_grid", "bvh": "bvh/loose_grid", "bpm": 143.5, "grid_bpm": 143.5},
+ {"id": "unused", "bvh": "bvh/unused", "bpm": 120, "skip": true}
+]

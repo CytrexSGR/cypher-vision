@@ -1,0 +1,8 @@
+media/*
+!media/.keep
+.giphy/
+work/
+tracks/*
+!tracks/.keep
+__pycache__/
+/build/

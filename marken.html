@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cypher Vision · Markers</title>
+<style>
+  :root { --bg:#0d0f14; --panel:#161a22; --line:#262c38; --text:#e6e9ef; --dim:#8a93a6; --accent:#7cc4ff; --bass:#3a6ea5; --mark:#ffb454; --play:#ff5d73; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
+  h1 { font-size:15px; margin:0 12px 0 0; font-weight:600; }
+  select, input, button, textarea { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 9px; font:inherit; }
+  button { cursor:pointer; } button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#06121f; border-color:var(--accent); font-weight:600; }
+  .num { width:80px; }
+  #status { color:var(--dim); margin-left:auto; }
+  #wrap { position:relative; margin:14px 16px 0; height:180px; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; cursor:crosshair; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #time { padding:8px 16px; color:var(--dim); font-variant-numeric:tabular-nums; display:flex; gap:18px; flex-wrap:wrap; }
+  #time b { color:var(--text); }
+  #hint { color:var(--dim); padding:0 16px 8px; font-size:13px; }
+  kbd { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:0 5px; font-size:12px; }
+  #list { margin:0 16px 30px; display:flex; flex-direction:column; gap:8px; }
+  .m { display:grid; grid-template-columns:110px 1fr auto; gap:10px; align-items:start; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .m.cur { border-color:var(--mark); }
+  .m .at { font-variant-numeric:tabular-nums; cursor:pointer; color:var(--mark); }
+  .m .at small { display:block; color:var(--dim); }
+  .m textarea { width:100%; min-height:38px; resize:vertical; }
+  .m .tools { display:flex; flex-direction:column; gap:4px; }
+  .m .body { display:flex; flex-direction:column; gap:6px; }
+  .m input.cue { width:100%; font-size:13px; }
+  .m input.cue:not(:placeholder-shown) { border-color:var(--mark); color:var(--mark); }
+  .m .tools button { padding:2px 8px; font-size:12px; }
+  @media (max-width:600px) { .m { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Markers</h1>
+  <select id="track"></select>
+  <label>BPM <input id="bpm" class="num" type="number" step="0.01"></label>
+  <label>first beat (s) <input id="beat0" class="num" type="number" step="0.01" value="0"></label>
+  <button id="play" class="primary">Play</button>
+  <button id="add">+ Marker (M)</button>
+  <button id="save">Save</button>
+  <span id="status">loading…</span>
+</header>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<div id="time"><span>time <b id="tNow">0:00.0</b></span><span>bar <b id="bNow">–</b></span><span>length <b id="tLen">–</b></span><span>markers <b id="nM">0</b></span></div>
+<div id="hint"><kbd>Space</kbd> play/pause · <kbd>M</kbd> marker at playhead · <kbd>←</kbd>/<kbd>→</kbd> 5 s · click waveform to jump · cue = what the stage does at that point · blue = bass, grey = full mix · saves automatically</div>
+<div id="list"></div>
+<audio id="au" preload="auto"></audio>
+<datalist id="cuelist"></datalist>
+<script>
+const $ = id => document.getElementById(id);
+const au = $('au'), cv = $('cv'), ctx = cv.getContext('2d');
+let S = { track:'', bpm:null, beat0:0, marks:[] }, wave = null, dirty = false, saveT = null, CUES = [];
+
+const fmt = s => { s = Math.max(0, s); const m = Math.floor(s/60); return m + ':' + (s%60).toFixed(1).padStart(4,'0'); };
+const barOf = t => S.bpm ? Math.floor((t - S.beat0) / (240 / S.bpm)) + 1 : null;
+const beatOf = t => S.bpm ? Math.floor(((t - S.beat0) / (60 / S.bpm)) % 4) + 1 : null;
+const status = s => $('status').textContent = s;
+
+async function tracks() {
+  const list = await (await fetch('tracks.json')).json();
+  $('track').innerHTML = list.map(t => `<option>${t}</option>`).join('');
+  const last = (() => { try { return localStorage.getItem('marken.track'); } catch { return null; } })();
+  if (last && list.includes(last)) $('track').value = last;
+  load($('track').value);
+}
+
+async function load(t) {
+  au.pause(); $('play').textContent = 'Play';
+  try { localStorage.setItem('marken.track', t); } catch {}
+  const saved = await (await fetch('marken.json?track=' + encodeURIComponent(t))).json();
+  // cues the stage's world offers for this track (the stage reports them when it plays the track)
+  try { const all = await (await fetch('docs/marken/cues.json')).json(); CUES = all[t]?.cues || []; } catch { CUES = []; }
+  $('cuelist').innerHTML = CUES.map(c => `<option value="${c.name}">${c.label}</option>`).join('');
+  S = saved || { track:t, bpm:null, beat0:0, marks:[] };
+  S.track = t; dirty = false;
+  $('bpm').value = S.bpm ?? ''; $('beat0').value = S.beat0 ?? 0;
+  au.src = 'tracks/' + encodeURIComponent(t);
+  status('decoding…'); wave = null; draw(); renderList();
+  const buf = await (await fetch(au.src)).arrayBuffer();
+  const ac = new OfflineAudioContext(1, 1, 44100);
+  const audio = await ac.decodeAudioData(buf);
+  wave = await analyse(audio);
+  $('tLen').textContent = fmt(audio.duration);
+  status(saved ? 'loaded ' + S.marks.length + ' markers' : 'no markers yet');
+  draw();
+}
+
+// full-mix and bass (<150 Hz) envelope, 20 values per second
+async function analyse(audio) {
+  const sr = audio.sampleRate, n = Math.ceil(audio.duration * 20);
+  const off = new OfflineAudioContext(1, audio.length, sr);
+  const src = off.createBufferSource(); src.buffer = audio;
+  const lp = off.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 150;
+  src.connect(lp).connect(off.destination); src.start();
+  const bass = (await off.startRendering()).getChannelData(0);
+  const mix = audio.getChannelData(0), step = Math.floor(sr / 20);
+  const env = d => { const o = new Float32Array(n); for (let i = 0; i < n; i++) { let s = 0; const a = i*step, b = Math.min(d.length, a+step); for (let j = a; j < b; j++) s += d[j]*d[j]; o[i] = Math.sqrt(s / Math.max(1, b-a)); } const mx = Math.max(...o) || 1; return o.map(v => v / mx); };
+  return { mix: env(mix), bass: env(bass), dur: audio.duration };
+}
+
+function draw() {
+  const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
+  ctx.clearRect(0, 0, w, h);
+  if (!wave) return;
+  const n = wave.mix.length, x = i => i / n * w, mid = h / 2;
+  // bar grid every 8 bars
+  if (S.bpm) {
+    const bar = 240 / S.bpm; ctx.font = `${11*devicePixelRatio}px system-ui`;
+    for (let t = S.beat0, k = 1; t < wave.dur; t += bar, k++) {
+      if ((k - 1) % 8) continue;
+      const px = t / wave.dur * w;
+      ctx.fillStyle = '#262c38'; ctx.fillRect(px, 0, devicePixelRatio, h);
+      ctx.fillStyle = '#5b6578'; ctx.fillText('T' + k, px + 3*devicePixelRatio, h - 5*devicePixelRatio);
+    }
+  }
+  ctx.fillStyle = '#3b4252';
+  for (let i = 0; i < n; i++) { const a = wave.mix[i] * mid * .95; ctx.fillRect(x(i), mid - a, Math.max(1, w/n), a*2); }
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bass');
+  for (let i = 0; i < n; i++) { const a = wave.bass[i] * mid * .95; ctx.fillRect(x(i), mid - a*.6, Math.max(1, w/n), a*1.2); }
+  // markers
+  S.marks.forEach((m, i) => {
+    const px = m.t / wave.dur * w;
+    ctx.fillStyle = '#ffb454'; ctx.fillRect(px - devicePixelRatio, 0, 2*devicePixelRatio, h);
+    ctx.font = `bold ${12*devicePixelRatio}px system-ui`; ctx.fillText(String(i + 1), px + 4*devicePixelRatio, 14*devicePixelRatio);
+    if (m.cue) { ctx.font = `${10*devicePixelRatio}px system-ui`; ctx.fillText(String(m.cue).slice(0, 14), px + 4*devicePixelRatio, 28*devicePixelRatio); }
+  });
+  const p = au.currentTime / wave.dur * w;
+  ctx.fillStyle = '#ff5d73'; ctx.fillRect(p - devicePixelRatio, 0, 2*devicePixelRatio, h);
+}
+
+function renderList() {
+  S.marks.sort((a, b) => a.t - b.t);
+  $('nM').textContent = S.marks.length;
+  $('list').innerHTML = S.marks.map((m, i) => `
+    <div class="m" data-i="${i}">
+      <div class="at" title="jump here">${i + 1} · ${fmt(m.t)}<small>${S.bpm ? 'bar ' + barOf(m.t) + '.' + beatOf(m.t) : ''}</small></div>
+      <div class="body"><textarea placeholder="What happens here? What should we see?">${(m.text || '').replace(/</g, '&lt;')}</textarea>
+      <input class="cue" list="cuelist" placeholder="${CUES.length ? 'cue on stage (pick or type, several with comma)' : 'cue — play this track on the stage once to get its list'}" value="${(Array.isArray(m.cue) ? m.cue.join(', ') : (m.cue || '')).replace(/"/g, '&quot;')}"></div>
+      <div class="tools"><button data-a="now">set to playhead</button><button data-a="del">delete</button></div>
+    </div>`).join('');
+}
+
+function addMark() {
+  const t = Math.round(au.currentTime * 100) / 100;
+  S.marks.push({ t, text:'' }); renderList(); draw(); touch();
+  const i = S.marks.findIndex(m => m.t === t);
+  const ta = document.querySelector(`.m[data-i="${i}"] textarea`); if (ta) { ta.focus(); ta.scrollIntoView({ block:'nearest' }); }
+}
+
+function touch() { dirty = true; status('unsaved…'); clearTimeout(saveT); saveT = setTimeout(save, 800); }
+async function save() {
+  S.bpm = parseFloat($('bpm').value) || null; S.beat0 = parseFloat($('beat0').value) || 0;
+  S.saved = new Date().toISOString();
+  const { token } = await (await fetch('/api/setup/token')).json();
+  const r = await fetch('marken/save', { method:'POST', headers: { 'X-Setup-Token': token }, body: JSON.stringify(S) });
+  dirty = false; status(r.ok ? 'saved · ' + await r.text() : 'SAVE FAILED');
+}
+
+$('track').onchange = e => load(e.target.value);
+$('bpm').oninput = $('beat0').oninput = () => { S.bpm = parseFloat($('bpm').value) || null; S.beat0 = parseFloat($('beat0').value) || 0; renderList(); draw(); touch(); };
+$('play').onclick = () => au.paused ? au.play() : au.pause();
+au.onplay = () => $('play').textContent = 'Pause'; au.onpause = () => $('play').textContent = 'Play';
+$('add').onclick = addMark; $('save').onclick = save;
+$('wrap').onclick = e => { if (!wave) return; const r = $('wrap').getBoundingClientRect(); au.currentTime = (e.clientX - r.left) / r.width * wave.dur; draw(); };
+$('list').oninput = e => { const i = +e.target.closest('.m').dataset.i; if (e.target.classList.contains('cue')) S.marks[i].cue = e.target.value; else S.marks[i].text = e.target.value; draw(); touch(); };
+$('list').onclick = e => {
+  const row = e.target.closest('.m'); if (!row) return; const i = +row.dataset.i;
+  if (e.target.closest('.at')) { au.currentTime = S.marks[i].t; draw(); }
+  if (e.target.dataset.a === 'del') { S.marks.splice(i, 1); renderList(); draw(); touch(); }
+  if (e.target.dataset.a === 'now') { S.marks[i].t = Math.round(au.currentTime * 100) / 100; renderList(); draw(); touch(); }
+};
+document.addEventListener('keydown', e => {
+  if (e.target.matches?.('textarea, input, select')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
+  if (e.key === 'm' || e.key === 'M') { e.preventDefault(); addMark(); }
+  if (e.key === 'ArrowLeft') au.currentTime -= 5;
+  if (e.key === 'ArrowRight') au.currentTime += 5;
+});
+window.addEventListener('beforeunload', e => { if (dirty) { save(); } });
+window.addEventListener('resize', draw);
+(function loop() { $('tNow').textContent = fmt(au.currentTime); const b = barOf(au.currentTime); $('bNow').textContent = b ? b + '.' + beatOf(au.currentTime) : '–';
+  document.querySelectorAll('.m').forEach((row, i) => row.classList.toggle('cur', S.marks[i] && Math.abs(S.marks[i].t - au.currentTime) < .5));
+  if (!au.paused) draw(); requestAnimationFrame(loop); })();
+tracks();
+</script>
+</body>
+</html>
